@@ -1,0 +1,27 @@
+backfill_statistics:
+  name: Backfill statistics
+  description: >-
+    Fetch a historical Waterinfo date range and import it as long-term
+    statistics at the true measurement timestamps. Useful for filling the
+    statistics history beyond the normal look-back window. Importing is an
+    upsert, so re-running the same range is safe.
+  fields:
+    config_entry:
+      name: Sensor
+      description: Which configured Waterinfo sensor to backfill. Leave empty to backfill all configured sensors.
+      required: false
+      selector:
+        config_entry:
+          integration: waterinfo_sensor
+    start:
+      name: Start
+      description: Start of the range to import (local time).
+      required: true
+      selector:
+        datetime:
+    end:
+      name: End
+      description: End of the range to import (local time).
+      required: true
+      selector:
+        datetime:

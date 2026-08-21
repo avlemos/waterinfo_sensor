@@ -1,0 +1,139 @@
+"""Sensor platform for the Waterinfo Sensor integration."""
+from __future__ import annotations
+
+from datetime import datetime
+import logging
+from typing import Any
+
+try:
+    from zoneinfo import ZoneInfo
+except ImportError:  # Python < 3.9 fallback (not used on modern HA)
+    ZoneInfo = None  # type: ignore[misc,assignment]
+
+from homeassistant.components.sensor import SensorEntity, SensorStateClass
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.update_coordinator import CoordinatorEntity
+
+from .const import (
+    ATTR_INTERPOLATION_TYPE,
+    ATTR_LAST_UPDATED,
+    ATTR_PARAMETER_NAME,
+    ATTR_QUALITY_CODE,
+    ATTR_QUALITY_CODE_DESCRIPTION,
+    ATTR_QUALITY_CODE_NAME,
+    ATTR_STATION_NAME,
+    ATTR_STATION_NO,
+    ATTR_TIMESTAMP,
+    ATTR_TS_ID,
+    ATTR_TS_NAME,
+    ATTR_TS_SHORTNAME,
+    ATTR_UNIT_NAME,
+    ATTR_STATISTIC_ID,
+    CONF_TIMEZONE,
+    CONF_TS_ID,
+    DEFAULT_TIMEZONE,
+    DEFAULT_TS_ID,
+    DOMAIN,
+)
+from .coordinator import WaterinfoCoordinator
+
+_LOGGER = logging.getLogger(__name__)
+
+
+async def async_setup_entry(
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    async_add_entities: AddEntitiesCallback,
+) -> None:
+    """Set up the Waterinfo sensor from a config entry."""
+    coordinator: WaterinfoCoordinator = hass.data[DOMAIN][entry.entry_id]
+    async_add_entities([WaterinfoSensor(coordinator, entry)])
+
+
+class WaterinfoSensor(CoordinatorEntity[WaterinfoCoordinator], SensorEntity):
+    """Representation of a Waterinfo measurement sensor."""
+
+    _attr_has_entity_name = False
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    def __init__(self, coordinator: WaterinfoCoordinator, entry: ConfigEntry) -> None:
+        super().__init__(coordinator)
+        self._entry = entry
+        self._attr_unique_id = f"{entry.entry_id}_value"
+        self._attr_name = entry.title
+        # No state_class: long-term statistics come from the imported external
+        # statistic (waterinfo_sensor:<ts_id>), which is stamped at the true
+        # measurement time. The live entity only carries the current value.
+        self._update_attrs_from_coordinator()
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        self._update_attrs_from_coordinator()
+        self.async_write_ha_state()
+
+    def _update_attrs_from_coordinator(self) -> None:
+        """Populate state and attributes from the latest coordinator data."""
+        data = self.coordinator.data or {}
+        latest: dict[str, Any] = data.get("latest", {}) or {}
+        metadata: dict[str, str] = data.get("metadata", {}) or {}
+
+        self._attr_native_value = latest.get("value")
+        self._attr_native_unit_of_measurement = metadata.get("unitsymbol") or None
+
+        tz = _resolve_tz(
+            self._entry.options.get(
+                CONF_TIMEZONE, self._entry.data.get(CONF_TIMEZONE, DEFAULT_TIMEZONE)
+            )
+        )
+        ts_id = str(
+            self._entry.options.get(CONF_TS_ID, self._entry.data.get(CONF_TS_ID, DEFAULT_TS_ID))
+        )
+
+        self._attr_extra_state_attributes = {
+            ATTR_TS_ID: ts_id,
+            ATTR_STATION_NAME: metadata.get("station_name"),
+            ATTR_STATION_NO: metadata.get("station_no"),
+            ATTR_TS_NAME: metadata.get("ts_name"),
+            ATTR_TS_SHORTNAME: metadata.get("ts_shortname"),
+            ATTR_PARAMETER_NAME: metadata.get("parameter_name"),
+            ATTR_UNIT_NAME: metadata.get("unitname"),
+            ATTR_TIMESTAMP: _format_local(latest.get("timestamp"), tz),
+            "measurement_time": _format_local(latest.get("timestamp"), tz),
+            "data_age_minutes": latest.get("data_age_minutes"),
+            ATTR_INTERPOLATION_TYPE: latest.get("interpolation_type"),
+            ATTR_QUALITY_CODE: latest.get("quality_code"),
+            ATTR_QUALITY_CODE_NAME: latest.get("quality_code_name"),
+            ATTR_QUALITY_CODE_DESCRIPTION: latest.get("quality_code_description"),
+            ATTR_LAST_UPDATED: latest.get("fetched_at"),
+            ATTR_STATISTIC_ID: getattr(self.coordinator, "statistic_id", None),
+        }
+
+    @property
+    def available(self) -> bool:
+        """Return True if the coordinator succeeded and has a value."""
+        return bool(self.coordinator.last_update_success and (self.coordinator.data or {}).get("latest"))
+
+
+def _resolve_tz(name: str) -> Any:
+    if ZoneInfo is None:
+        return None
+    try:
+        return ZoneInfo(name)
+    except Exception:
+        return ZoneInfo(DEFAULT_TIMEZONE)
+
+
+def _format_local(timestamp: str | None, tz: Any) -> str | None:
+    if not timestamp:
+        return None
+    try:
+        dt = datetime.fromisoformat(str(timestamp).replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            return str(timestamp)
+        if tz is not None:
+            dt = dt.astimezone(tz)
+        return dt.strftime("%Y-%m-%d %H:%M:%S %Z")
+    except Exception:
+        return str(timestamp)
