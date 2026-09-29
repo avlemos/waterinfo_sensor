@@ -41,6 +41,10 @@ METADATA_FIELDS = [
     "parametertype_name",
     "ts_unitsymbol",
     "ts_unitname",
+    "station_latitude",
+    "station_longitude",
+    "coverage",  # returned as "from" / "to" columns
+    "ca_sta",  # station custom attributes, incl. "dataowner" / "dataprovider"
 ]
 
 
@@ -59,6 +63,14 @@ def _parse_utc(ts: Any) -> datetime | None:
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=timezone.utc)
     return dt
+
+
+def _parse_float(value: Any) -> float | None:
+    """Parse a KIWIS numeric string, returning None if empty or invalid."""
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
 
 
 def _period_from_hours(hours: int) -> str:
@@ -201,8 +213,10 @@ class WaterinfoClient:
             "fetched_at": fetched_at.isoformat(),
         }
 
-    async def get_metadata(self, ts_id: str) -> dict[str, str]:
-        """Return station/parameter/unit metadata for ``ts_id`` (one-time call)."""
+    async def _get_timeseries_record(
+        self, ts_id: str, fields: list[str]
+    ) -> dict[str, Any]:
+        """Return the ``getTimeseriesList`` record for ``ts_id`` as a dict."""
         params = {
             "service": "kisters",
             "type": "QueryServices",
@@ -211,17 +225,27 @@ class WaterinfoClient:
             "timezone": "UTC",
             "request": "getTimeseriesList",
             "ts_id": str(ts_id),
-            "returnfields": ",".join(METADATA_FIELDS),
+            "returnfields": ",".join(fields),
         }
         data = await self._get(params)
 
         if not isinstance(data, list) or len(data) < 2:
             return {}
-
         header, *rows = data
         if not rows:
             return {}
-        record = dict(zip(header, rows[0]))
+        return dict(zip(header, rows[0]))
+
+    async def get_coverage_end(self, ts_id: str) -> datetime | None:
+        """Return the timestamp of the last published value for ``ts_id``."""
+        record = await self._get_timeseries_record(ts_id, ["coverage"])
+        return _parse_utc(record.get("to"))
+
+    async def get_metadata(self, ts_id: str) -> dict[str, Any]:
+        """Return station/parameter/unit metadata for ``ts_id`` (one-time call)."""
+        record = await self._get_timeseries_record(ts_id, METADATA_FIELDS)
+        if not record:
+            return {}
         return {
             "station_name": record.get("station_name", ""),
             "station_no": record.get("station_no", ""),
@@ -231,4 +255,8 @@ class WaterinfoClient:
             or record.get("stationparameter_name", ""),
             "unitsymbol": record.get("ts_unitsymbol", ""),
             "unitname": record.get("ts_unitname", ""),
+            "latitude": _parse_float(record.get("station_latitude")),
+            "longitude": _parse_float(record.get("station_longitude")),
+            "data_owner": record.get("dataowner", ""),
+            "data_provider": record.get("dataprovider", ""),
         }

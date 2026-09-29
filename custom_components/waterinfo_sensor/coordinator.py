@@ -53,7 +53,7 @@ class WaterinfoCoordinator(DataUpdateCoordinator):
         self._ts_id = str(ts_id)
         self._fetch_window_hours = int(fetch_window_hours)
         self._statistic_id = f"{DOMAIN}:{self._ts_id}"
-        self._metadata: dict[str, str] = {}
+        self._metadata: dict[str, Any] = {}
 
     @property
     def statistic_id(self) -> str:
@@ -101,7 +101,28 @@ class WaterinfoCoordinator(DataUpdateCoordinator):
         await self._import_statistics(points, min_start=min_start)
 
         latest_view = self._latest_view(points[-1]) if points else {}
-        return {"points": points, "latest": latest_view, "metadata": self._metadata}
+        if points:
+            last_published = points[-1]["datetime"]
+        else:
+            last_published = await self._fetch_last_published()
+        return {
+            "points": points,
+            "latest": latest_view,
+            "metadata": self._metadata,
+            "last_published": last_published,
+        }
+
+    async def _fetch_last_published(self) -> datetime | None:
+        """Look up the last published value's time when the window is empty.
+
+        Only called when the look-back window returned no points, so the
+        normal poll costs no extra request.
+        """
+        try:
+            return await self._client.get_coverage_end(self._ts_id)
+        except WaterinfoError as err:
+            _LOGGER.debug("Could not load coverage for %s: %s", self._ts_id, err)
+            return None
 
     @staticmethod
     def _latest_view(latest: dict[str, Any]) -> dict[str, Any]:

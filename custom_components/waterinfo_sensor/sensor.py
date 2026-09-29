@@ -10,8 +10,9 @@ try:
 except ImportError:  # Python < 3.9 fallback (not used on modern HA)
     ZoneInfo = None  # type: ignore[misc,assignment]
 
-from homeassistant.components.sensor import SensorEntity
+from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import ATTR_LATITUDE, ATTR_LONGITUDE, EntityCategory
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
@@ -49,7 +50,23 @@ async def async_setup_entry(
 ) -> None:
     """Set up the Waterinfo sensor from a config entry."""
     coordinator: WaterinfoCoordinator = hass.data[DOMAIN][entry.entry_id]
-    async_add_entities([WaterinfoSensor(coordinator, entry)])
+    async_add_entities(
+        [
+            WaterinfoSensor(coordinator, entry),
+            WaterinfoLastPublishedSensor(coordinator, entry),
+        ]
+    )
+
+
+def _attribution(metadata: dict[str, Any]) -> str:
+    """Build an attribution string from the station's owner / provider."""
+    owner = metadata.get("data_owner") or ""
+    provider = metadata.get("data_provider") or ""
+    if owner and provider and owner != provider:
+        source = f"{owner} via {provider}"
+    else:
+        source = owner or provider or "VMM"
+    return f"Data provided by {source} (waterinfo.be)"
 
 
 class WaterinfoSensor(CoordinatorEntity[WaterinfoCoordinator], SensorEntity):
@@ -76,10 +93,11 @@ class WaterinfoSensor(CoordinatorEntity[WaterinfoCoordinator], SensorEntity):
         """Populate state and attributes from the latest coordinator data."""
         data = self.coordinator.data or {}
         latest: dict[str, Any] = data.get("latest", {}) or {}
-        metadata: dict[str, str] = data.get("metadata", {}) or {}
+        metadata: dict[str, Any] = data.get("metadata", {}) or {}
 
         self._attr_native_value = latest.get("value")
         self._attr_native_unit_of_measurement = metadata.get("unitsymbol") or None
+        self._attr_attribution = _attribution(metadata)
 
         tz = _resolve_tz(
             self._entry.options.get(
@@ -108,11 +126,38 @@ class WaterinfoSensor(CoordinatorEntity[WaterinfoCoordinator], SensorEntity):
             ATTR_LAST_UPDATED: latest.get("fetched_at"),
             ATTR_STATISTIC_ID: getattr(self.coordinator, "statistic_id", None),
         }
+        # Exposed as latitude / longitude so the entity shows on the map card.
+        if metadata.get("latitude") is not None and metadata.get("longitude") is not None:
+            self._attr_extra_state_attributes[ATTR_LATITUDE] = metadata["latitude"]
+            self._attr_extra_state_attributes[ATTR_LONGITUDE] = metadata["longitude"]
 
     @property
     def available(self) -> bool:
         """Return True if the coordinator succeeded and has a value."""
         return bool(self.coordinator.last_update_success and (self.coordinator.data or {}).get("latest"))
+
+
+class WaterinfoLastPublishedSensor(CoordinatorEntity[WaterinfoCoordinator], SensorEntity):
+    """When Waterinfo last published a value for the series.
+
+    Stays available while the API is reachable, even when the look-back window
+    is empty and the main sensor is unavailable, so an outage at the station
+    is visible.
+    """
+
+    _attr_has_entity_name = False
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(self, coordinator: WaterinfoCoordinator, entry: ConfigEntry) -> None:
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{entry.entry_id}_last_published"
+        self._attr_name = f"{entry.title} last published"
+
+    @property
+    def native_value(self) -> datetime | None:
+        """Return the time of the most recent published value."""
+        return (self.coordinator.data or {}).get("last_published")
 
 
 def _resolve_tz(name: str) -> Any:

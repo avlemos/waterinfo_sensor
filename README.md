@@ -18,7 +18,10 @@ no `pandas`).
 - Configurable **look-back window** (default 24 hours). Waterinfo publishes
   readings with a delay of several hours, so the integration looks back over a
   window and picks the most recent published value.
-- Automatic station / parameter / unit metadata attached as sensor attributes.
+- Automatic station / parameter / unit metadata attached as sensor attributes,
+  including the station location (for the map card) and data attribution.
+- A diagnostic **last published** sensor that shows when the station last
+  reported, even when the main sensor is unavailable.
 - **Long-term statistics at true measurement timestamps** — every poll imports
   the fetched 15-minute readings as hourly statistics (mean / min / max), so
   history charts plot values at when Waterinfo actually measured them, not at
@@ -73,6 +76,17 @@ statistic); to track a different series, add another entry.
 | `ts_id` | The configured time series id |
 | `statistic_id` | The long-term statistic id (e.g. `waterinfo_sensor:328362042`) |
 | `last_updated` | When Home Assistant fetched the value (UTC ISO) |
+| `latitude` / `longitude` | Station location, so the sensor shows on the **Map** card |
+| `attribution` | Who owns and provides the data (e.g. *Provincie Oost-Vlaanderen via VMM*) |
+
+### Last published sensor
+
+Each entry also creates a diagnostic timestamp sensor, `<name> last published`,
+holding the time of the most recent value Waterinfo has for the series. It stays
+available while the API is reachable, so when a station stops publishing (and
+the main sensor becomes unavailable because the look-back window is empty) you
+can still see how long ago it last reported. It uses the newest reading from the
+normal poll; only when the window is empty does it make one extra small request.
 
 ## Long-term statistics
 
