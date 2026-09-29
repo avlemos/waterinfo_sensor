@@ -15,27 +15,17 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-try:
-    from .const import DOMAIN
-    from .statistics import (
-        aggregate_hourly,
-        build_metadata,
-        ceil_to_hour,
-        floor_to_hour,
-        is_hour_aligned,
-    )
-    from .waterinfo import WaterinfoClient, WaterinfoError, _period_from_hours
-except ImportError:  # Allows standalone testing outside a Home Assistant install.
-    from const import DOMAIN
-    from statistics import (
-        aggregate_hourly,
-        build_metadata,
-        ceil_to_hour,
-        floor_to_hour,
-        is_hour_aligned,
-    )
-    from waterinfo import WaterinfoClient, WaterinfoError, _period_from_hours
 from homeassistant.util import dt as dt_util
+
+from .const import DOMAIN
+from .statistics import (
+    aggregate_hourly,
+    build_metadata,
+    ceil_to_hour,
+    floor_to_hour,
+    is_hour_aligned,
+)
+from .waterinfo import WaterinfoClient, WaterinfoError, _period_from_hours
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -143,10 +133,22 @@ class WaterinfoCoordinator(DataUpdateCoordinator):
             return
         await self._import_rows(rows)
 
-    async def _import_rows(self, rows: list[dict[str, Any]]) -> None:
-        """Import already-aggregated hourly rows with full metadata."""
+    async def _import_rows(self, rows: list[dict[str, Any]]) -> bool:
+        """Import already-aggregated hourly rows with full metadata.
+
+        Returns True if the rows were handed to the recorder.
+        """
         if not rows:
-            return
+            return False
+        if not self._metadata:
+            # Without metadata the unit is unknown. Registering the statistic
+            # with a guessed unit would conflict once the real unit is known,
+            # so skip; the next poll re-imports the same window.
+            _LOGGER.debug(
+                "Skipping statistics import for %s: metadata not loaded yet",
+                self._statistic_id,
+            )
+            return False
         metadata = build_metadata(
             self._statistic_id, self._stat_name(), self._unit(), DOMAIN
         )
@@ -156,14 +158,7 @@ class WaterinfoCoordinator(DataUpdateCoordinator):
             )
         except ImportError:  # pragma: no cover - recorder always present in HA
             _LOGGER.warning("Recorder statistics API not available; skipping import")
-            return
-        try:
-            # Add mean_type explicitly to avoid a deprecation usage-report.
-            from homeassistant.components.recorder.models import StatisticMeanType
-
-            metadata["mean_type"] = StatisticMeanType.ARITHMETIC
-        except ImportError:  # pragma: no cover
-            pass
+            return False
         try:
             async_add_external_statistics(self.hass, metadata, rows)
             _LOGGER.debug(
@@ -175,6 +170,8 @@ class WaterinfoCoordinator(DataUpdateCoordinator):
                 self._statistic_id,
                 err,
             )
+            return False
+        return True
 
     async def backfill(
         self, start: datetime, end: datetime
@@ -187,6 +184,10 @@ class WaterinfoCoordinator(DataUpdateCoordinator):
         let a partial row overwrite a complete one).
         """
         await self._ensure_metadata()
+        if not self._metadata:
+            raise WaterinfoError(
+                "Could not load time series metadata; try the backfill again later."
+            )
         start = _ensure_aware_utc(self.hass, start)
         end = _ensure_aware_utc(self.hass, end)
         if end <= start:
@@ -226,8 +227,7 @@ class WaterinfoCoordinator(DataUpdateCoordinator):
             # Clip to [cursor, chunk_end): both bounds are hour-aligned, so each
             # full hour is imported by exactly one chunk and never split.
             rows = aggregate_hourly(points, min_start=cursor, max_start=chunk_end)
-            if rows:
-                await self._import_rows(rows)
+            if rows and await self._import_rows(rows):
                 imported_hours += len(rows)
             cursor = chunk_end
 

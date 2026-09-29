@@ -101,15 +101,20 @@ def build_metadata(
     statistic_id: str, name: str, unit: str | None, source: str
 ) -> dict[str, Any]:
     """Build a StatisticMetaData dict for external statistics."""
-    from homeassistant.components.recorder.models import StatisticMeanType
-
-    return {
+    metadata: dict[str, Any] = {
         "source": source,
         "statistic_id": statistic_id,
         "name": name or statistic_id,
-        "unit_of_measurement": unit or "m",  # Fallback unit prevents silent drop
+        "unit_of_measurement": unit or None,
         "has_mean": True,
         "has_sum": False,
-        "mean_type": StatisticMeanType.ARITHMETIC,
         "unit_class": None,  # Keep None for water levels / length measurements
     }
+    try:
+        # Newer HA versions expect mean_type; older ones do not have it.
+        from homeassistant.components.recorder.models import StatisticMeanType
+    except ImportError:
+        pass
+    else:
+        metadata["mean_type"] = StatisticMeanType.ARITHMETIC
+    return metadata

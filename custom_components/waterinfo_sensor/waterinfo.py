@@ -16,10 +16,7 @@ import logging
 from datetime import datetime, timezone
 from typing import Any
 
-try:  # Allows standalone testing outside a Home Assistant install.
-    from .const import BASE_URL, DATASOURCE
-except ImportError:  # pragma: no cover
-    from const import BASE_URL, DATASOURCE
+from .const import BASE_URL, DATASOURCE
 
 _LOGGER = logging.getLogger(__name__)
 

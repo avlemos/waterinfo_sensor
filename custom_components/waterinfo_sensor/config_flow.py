@@ -19,6 +19,8 @@ from .const import (
     DEFAULT_TIMEZONE,
     DEFAULT_TS_ID,
     DOMAIN,
+    MAX_FETCH_WINDOW_HOURS,
+    MIN_FETCH_WINDOW_HOURS,
 )
 
 STEP_USER_DATA_SCHEMA = vol.Schema(
@@ -29,7 +31,7 @@ STEP_USER_DATA_SCHEMA = vol.Schema(
             vol.Coerce(int), vol.Range(min=5, max=1440)
         ),
         vol.Optional(CONF_FETCH_WINDOW, default=DEFAULT_FETCH_WINDOW_HOURS): vol.All(
-            vol.Coerce(int), vol.Range(min=1, max=168)
+            vol.Coerce(int), vol.Range(min=MIN_FETCH_WINDOW_HOURS, max=MAX_FETCH_WINDOW_HOURS)
         ),
         vol.Optional(CONF_TIMEZONE, default=DEFAULT_TIMEZONE): str,
     }
@@ -47,7 +49,7 @@ class WaterinfoConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         config_entry: config_entries.ConfigEntry,
     ) -> WaterinfoOptionsFlowHandler:
         """Return the options flow handler."""
-        return WaterinfoOptionsFlowHandler(config_entry)
+        return WaterinfoOptionsFlowHandler()
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
@@ -74,15 +76,15 @@ class WaterinfoConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
 
 def _options_schema(config_entry: config_entries.ConfigEntry) -> vol.Schema:
-    """Build the options schema from current config + options values."""
+    """Build the options schema from current config + options values.
+
+    The ts_id is fixed after setup: it is part of the entry's unique id and the
+    long-term statistic id, so changing it would orphan the recorded history.
+    """
     data = config_entry.data
     opts = config_entry.options
     return vol.Schema(
         {
-            vol.Required(
-                CONF_TS_ID,
-                default=opts.get(CONF_TS_ID, data.get(CONF_TS_ID, DEFAULT_TS_ID)),
-            ): str,
             vol.Required(
                 CONF_SCAN_INTERVAL,
                 default=opts.get(
@@ -96,7 +98,10 @@ def _options_schema(config_entry: config_entries.ConfigEntry) -> vol.Schema:
                     CONF_FETCH_WINDOW,
                     data.get(CONF_FETCH_WINDOW, DEFAULT_FETCH_WINDOW_HOURS),
                 ),
-            ): vol.All(vol.Coerce(int), vol.Range(min=6, max=168)),
+            ): vol.All(
+                vol.Coerce(int),
+                vol.Range(min=MIN_FETCH_WINDOW_HOURS, max=MAX_FETCH_WINDOW_HOURS),
+            ),
             vol.Optional(
                 CONF_TIMEZONE,
                 default=opts.get(
@@ -111,14 +116,18 @@ def _options_schema(config_entry: config_entries.ConfigEntry) -> vol.Schema:
 class WaterinfoOptionsFlowHandler(config_entries.OptionsFlow):
     """Handle options changes for Waterinfo Sensor."""
 
-    def __init__(self, config_entry: config_entries.ConfigEntry) -> None:
-        self.config_entry = config_entry
-
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> config_entries.FlowResult:
         """Manage the options."""
         if user_input is not None:
+            # Keep a ts_id set through options by an earlier version, otherwise
+            # saving options would silently switch back to the original series.
+            if CONF_TS_ID in self.config_entry.options:
+                user_input = {
+                    **user_input,
+                    CONF_TS_ID: self.config_entry.options[CONF_TS_ID],
+                }
             return self.async_create_entry(title="", data=user_input)
         return self.async_show_form(
             step_id="init",

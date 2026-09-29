@@ -1,0 +1,63 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Waterinfo Sensor",
+        "description": "Set up a sensor that fetches a VMM Waterinfo (waterinfo.be) time series. The ts_id defines the variable, location and frequency. Default ts_id 328362042 is the 15-minute water level (Pv.15) at Gontrode/Molenbeek.",
+        "data": {
+          "name": "Name",
+          "ts_id": "Time series ID (ts_id)",
+          "scan_interval": "Update interval (minutes)",
+          "fetch_window": "Look-back window (hours)",
+          "timezone": "Timezone for the timestamp attribute"
+        },
+        "data_description": {
+          "scan_interval": "How often to pull new data. Default 15 minutes.",
+          "fetch_window": "Waterinfo publishes readings with a delay of several hours. The integration looks back this many hours to find the most recent value. Default 24 hours.",
+          "timezone": "IANA timezone, e.g. Europe/Brussels. Used to display the measurement timestamp."
+        }
+      }
+    },
+    "abort": {
+      "already_configured": "This time series (ts_id) is already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Waterinfo Sensor options",
+        "description": "Change the update interval, look-back window or timezone. The time series ID cannot be changed; add a new entry for a different series.",
+        "data": {
+          "scan_interval": "Update interval (minutes)",
+          "fetch_window": "Look-back window (hours)",
+          "timezone": "Timezone for the timestamp attribute"
+        },
+        "data_description": {
+          "scan_interval": "How often to pull new data. Default 15 minutes.",
+          "fetch_window": "How far back to look for the most recent published value. Default 24 hours.",
+          "timezone": "IANA timezone, e.g. Europe/Brussels."
+        }
+      }
+    }
+  },
+  "services": {
+    "backfill_statistics": {
+      "name": "Backfill statistics",
+      "description": "Fetch a historical Waterinfo date range and import it as long-term statistics at the true measurement timestamps.",
+      "fields": {
+        "config_entry": {
+          "name": "Sensor",
+          "description": "Which configured Waterinfo sensor to backfill. Leave empty to backfill all configured sensors."
+        },
+        "start": {
+          "name": "Start",
+          "description": "Start of the range to import (local time)."
+        },
+        "end": {
+          "name": "End",
+          "description": "End of the range to import (local time)."
+        }
+      }
+    }
+  }
+}

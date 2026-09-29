@@ -10,7 +10,7 @@ try:
 except ImportError:  # Python < 3.9 fallback (not used on modern HA)
     ZoneInfo = None  # type: ignore[misc,assignment]
 
-from homeassistant.components.sensor import SensorEntity, SensorStateClass
+from homeassistant.components.sensor import SensorEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -56,7 +56,6 @@ class WaterinfoSensor(CoordinatorEntity[WaterinfoCoordinator], SensorEntity):
     """Representation of a Waterinfo measurement sensor."""
 
     _attr_has_entity_name = False
-    _attr_state_class = SensorStateClass.MEASUREMENT
 
     def __init__(self, coordinator: WaterinfoCoordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator)

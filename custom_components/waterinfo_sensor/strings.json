@@ -26,9 +26,8 @@
     "step": {
       "init": {
         "title": "Waterinfo Sensor options",
-        "description": "Change the time series ID, update interval or look-back window.",
+        "description": "Change the update interval, look-back window or timezone. The time series ID cannot be changed; add a new entry for a different series.",
         "data": {
-          "ts_id": "Time series ID (ts_id)",
           "scan_interval": "Update interval (minutes)",
           "fetch_window": "Look-back window (hours)",
           "timezone": "Timezone for the timestamp attribute"

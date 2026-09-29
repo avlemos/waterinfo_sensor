@@ -14,6 +14,8 @@ DEFAULT_SCAN_INTERVAL_MIN = 15
 # readings with a delay of several hours, so this must be comfortably larger
 # than the scan interval. 24h guarantees we always find the latest value.
 DEFAULT_FETCH_WINDOW_HOURS = 24
+MIN_FETCH_WINDOW_HOURS = 1
+MAX_FETCH_WINDOW_HOURS = 168
 DEFAULT_TIMEZONE = "Europe/Brussels"
 
 # Config / options keys

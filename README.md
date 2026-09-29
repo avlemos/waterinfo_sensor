@@ -56,6 +56,8 @@ The integration is configured through the UI:
 | Timezone | `Europe/Brussels` | Timezone for the `timestamp` attribute |
 
 Change these later via **Settings → Devices & Services → Waterinfo Sensor → Configure**.
+The `ts_id` is fixed once the entry is created (it identifies the long-term
+statistic); to track a different series, add another entry.
 
 ## Sensor attributes
 
@@ -171,8 +173,6 @@ cards:
       - statistic_id: waterinfo_sensor:328362042
         name: Water level (m)
 ```
-
-A ready-to-paste card is in [`waterinfo_lovelace_card.yaml`](waterinfo_lovelace_card.yaml).
 
 ## Finding other ts_id values
 
