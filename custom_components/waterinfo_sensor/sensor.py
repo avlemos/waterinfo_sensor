@@ -141,8 +141,7 @@ class WaterinfoLastPublishedSensor(CoordinatorEntity[WaterinfoCoordinator], Sens
     """When Waterinfo last published a value for the series.
 
     Stays available while the API is reachable, even when the look-back window
-    is empty and the main sensor is unavailable, so an outage at the station
-    is visible.
+    is empty, so an outage at the station is visible.
     """
 
     _attr_has_entity_name = False

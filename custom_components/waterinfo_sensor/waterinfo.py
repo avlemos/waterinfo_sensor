@@ -82,8 +82,12 @@ def _period_from_hours(hours: int) -> str:
 
 
 def _format_kiwis_dt(dt: datetime) -> str:
-    """Format an aware datetime as a KIWIS ``from``/``to`` parameter value."""
-    return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S%z")
+    """Format an aware datetime as a KIWIS ``from``/``to`` parameter value.
+
+    Uses a ``Z`` suffix: KIWIS ignores a numeric ``+0000`` offset and reads the
+    time as Europe/Brussels local time, shifting the window by 1-2 hours.
+    """
+    return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 class WaterinfoClient:
@@ -129,12 +133,14 @@ class WaterinfoClient:
     ) -> list[dict[str, Any]]:
         """Return all measurement points for ``ts_id`` in the given window.
 
-        Provide either ``period`` (rolling window ending now) or ``start`` and
-        ``end`` (aware datetimes). Returns a list of point dicts, each with an
+        Provide ``period`` (a window ending now, or ending at ``end`` if given)
+        or both ``start`` and ``end`` (aware datetimes). Returns a list of point dicts, each with an
         aware UTC ``datetime`` and numeric ``value``. Empty list if no data.
         """
         if period is not None:
             time_params = {"period": period}
+            if end is not None:
+                time_params["to"] = _format_kiwis_dt(end)
         elif start is not None and end is not None:
             time_params = {
                 "from": _format_kiwis_dt(start),

@@ -17,11 +17,14 @@ no `pandas`).
 - Configurable **update interval** (default 15 minutes).
 - Configurable **look-back window** (default 24 hours). Waterinfo publishes
   readings with a delay of several hours, so the integration looks back over a
-  window and picks the most recent published value.
+  window and picks the most recent published value. If the window is empty
+  (the station has stopped publishing, or the series only updates rarely, such
+  as a yearly maximum), the sensor keeps showing the last published value with
+  its measurement time instead of becoming unavailable.
 - Automatic station / parameter / unit metadata attached as sensor attributes,
   including the station location (for the map card) and data attribution.
 - A diagnostic **last published** sensor that shows when the station last
-  reported, even when the main sensor is unavailable.
+  reported.
 - **Long-term statistics at true measurement timestamps** — every poll imports
   the fetched 15-minute readings as hourly statistics (mean / min / max), so
   history charts plot values at when Waterinfo actually measured them, not at
@@ -83,10 +86,10 @@ statistic); to track a different series, add another entry.
 
 Each entry also creates a diagnostic timestamp sensor, `<name> last published`,
 holding the time of the most recent value Waterinfo has for the series. It stays
-available while the API is reachable, so when a station stops publishing (and
-the main sensor becomes unavailable because the look-back window is empty) you
-can still see how long ago it last reported. It uses the newest reading from the
-normal poll; only when the window is empty does it make one extra small request.
+available while the API is reachable, so when a station stops publishing you can
+see how long ago it last reported. It uses the newest reading from the normal
+poll; only when the window is empty does it make two extra small requests (the
+series coverage, then the last published value for the main sensor).
 
 ## Long-term statistics
 

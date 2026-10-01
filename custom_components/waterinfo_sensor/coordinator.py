@@ -100,11 +100,13 @@ class WaterinfoCoordinator(DataUpdateCoordinator):
         min_start = ceil_to_hour(window_start)
         await self._import_statistics(points, min_start=min_start)
 
-        latest_view = self._latest_view(points[-1]) if points else {}
         if points:
-            last_published = points[-1]["datetime"]
+            latest_point: dict[str, Any] | None = points[-1]
+            last_published = latest_point["datetime"]
         else:
             last_published = await self._fetch_last_published()
+            latest_point = await self._fetch_point_at(last_published)
+        latest_view = self._latest_view(latest_point) if latest_point else {}
         return {
             "points": points,
             "latest": latest_view,
@@ -123,6 +125,23 @@ class WaterinfoCoordinator(DataUpdateCoordinator):
         except WaterinfoError as err:
             _LOGGER.debug("Could not load coverage for %s: %s", self._ts_id, err)
             return None
+
+    async def _fetch_point_at(self, end: datetime | None) -> dict[str, Any] | None:
+        """Fetch the last published point when it is outside the look-back window.
+
+        Keeps the sensor showing the last known value (with its measurement
+        time and age) while a station is not publishing, instead of going
+        unavailable. Asks for the day ending at the coverage end and keeps the
+        newest point.
+        """
+        if end is None:
+            return None
+        try:
+            points = await self._client.get_series(self._ts_id, period="P1D", end=end)
+        except WaterinfoError as err:
+            _LOGGER.debug("Could not load last value for %s: %s", self._ts_id, err)
+            return None
+        return points[-1] if points else None
 
     @staticmethod
     def _latest_view(latest: dict[str, Any]) -> dict[str, Any]:
