@@ -2,5 +2,6 @@
   "name": "Waterinfo Sensor",
   "content_in_root": false,
   "render_readme": true,
+  "country": "BE",
   "homeassistant": "2024.11.0"
 }
