@@ -20,6 +20,10 @@
     },
     "abort": {
       "already_configured": "This time series (ts_id) is already configured."
+    },
+    "error": {
+      "cannot_connect": "Could not reach waterinfo.be. Check your network connection and try again.",
+      "invalid_ts_id": "This time series ID was not found on waterinfo.be. Check the ts_id and try again."
     }
   },
   "options": {

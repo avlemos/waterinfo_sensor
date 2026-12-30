@@ -91,7 +91,7 @@ def _format_kiwis_dt(dt: datetime) -> str:
 
 
 class WaterinfoClient:
-    """Thin async wrapper around the KIWIS ``getTimeseriesValues`` request."""
+    """Thin async wrapper around the KIWIS query requests."""
 
     def __init__(self, session: Any, base_url: str = BASE_URL) -> None:
         self._session = session
@@ -199,26 +199,6 @@ class WaterinfoClient:
             )
         return points
 
-    async def get_latest_value(self, ts_id: str, fetch_window_hours: int) -> dict[str, Any]:
-        """Return the most recent non-null measurement for ``ts_id``."""
-        points = await self.get_series(ts_id, period=_period_from_hours(fetch_window_hours))
-        if not points:
-            return {}
-        latest = points[-1]
-        fetched_at = datetime.now(timezone.utc)
-        measured_at = latest["datetime"]
-        return {
-            "value": latest["value"],
-            "timestamp": latest["timestamp"],
-            "measurement_time_utc": measured_at.isoformat(),
-            "data_age_minutes": round((fetched_at - measured_at).total_seconds() / 60.0, 1),
-            "interpolation_type": latest.get("interpolation_type"),
-            "quality_code": latest.get("quality_code"),
-            "quality_code_name": latest.get("quality_code_name"),
-            "quality_code_description": latest.get("quality_code_description"),
-            "fetched_at": fetched_at.isoformat(),
-        }
-
     async def _get_timeseries_record(
         self, ts_id: str, fields: list[str]
     ) -> dict[str, Any]:
@@ -246,6 +226,23 @@ class WaterinfoClient:
         """Return the timestamp of the last published value for ``ts_id``."""
         record = await self._get_timeseries_record(ts_id, ["coverage"])
         return _parse_utc(record.get("to"))
+
+    async def ts_id_exists(self, ts_id: str) -> bool:
+        """Return True if ``ts_id`` exists on the KIWIS server.
+
+        KIWIS answers an unknown numeric ts_id with a ``["No matches."]``
+        payload and a malformed or empty one with an HTTP 500
+        ``InvalidParameterValue`` / ``MissingParameterValue`` error; both mean
+        "no such series" and return False. Any other failure (network error,
+        unexpected server error) raises :class:`WaterinfoError`.
+        """
+        try:
+            record = await self._get_timeseries_record(ts_id, ["ts_id"])
+        except WaterinfoError as err:
+            if "InvalidParameterValue" in str(err) or "MissingParameterValue" in str(err):
+                return False
+            raise
+        return bool(record)
 
     async def get_metadata(self, ts_id: str) -> dict[str, Any]:
         """Return station/parameter/unit metadata for ``ts_id`` (one-time call)."""

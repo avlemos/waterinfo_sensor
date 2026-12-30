@@ -5,10 +5,7 @@ from datetime import datetime
 import logging
 from typing import Any
 
-try:
-    from zoneinfo import ZoneInfo
-except ImportError:  # Python < 3.9 fallback (not used on modern HA)
-    ZoneInfo = None  # type: ignore[misc,assignment]
+from zoneinfo import ZoneInfo
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
 from homeassistant.config_entries import ConfigEntry
@@ -159,24 +156,20 @@ class WaterinfoLastPublishedSensor(CoordinatorEntity[WaterinfoCoordinator], Sens
         return (self.coordinator.data or {}).get("last_published")
 
 
-def _resolve_tz(name: str) -> Any:
-    if ZoneInfo is None:
-        return None
+def _resolve_tz(name: str) -> ZoneInfo:
     try:
         return ZoneInfo(name)
     except Exception:
         return ZoneInfo(DEFAULT_TIMEZONE)
 
 
-def _format_local(timestamp: str | None, tz: Any) -> str | None:
+def _format_local(timestamp: str | None, tz: ZoneInfo) -> str | None:
     if not timestamp:
         return None
     try:
         dt = datetime.fromisoformat(str(timestamp).replace("Z", "+00:00"))
         if dt.tzinfo is None:
             return str(timestamp)
-        if tz is not None:
-            dt = dt.astimezone(tz)
-        return dt.strftime("%Y-%m-%d %H:%M:%S %Z")
+        return dt.astimezone(tz).strftime("%Y-%m-%d %H:%M:%S %Z")
     except Exception:
         return str(timestamp)

@@ -61,9 +61,10 @@ The integration is configured through the UI:
 | Look-back window | `24` h | How far back to look for the latest published value |
 | Timezone | `Europe/Brussels` | Timezone for the `timestamp` attribute |
 
-Change these later via **Settings → Devices & Services → Waterinfo Sensor → Configure**.
-The `ts_id` is fixed once the entry is created (it identifies the long-term
-statistic); to track a different series, add another entry.
+The `ts_id` is validated against waterinfo.be when the entry is created. Change
+the other options later via **Settings → Devices & Services → Waterinfo Sensor →
+Configure**. The `ts_id` is fixed once the entry is created (it identifies the
+long-term statistic); to track a different series, add another entry.
 
 ## Sensor attributes
 
@@ -111,6 +112,11 @@ How it works:
   `async_add_external_statistics`. Importing is an upsert keyed by
   `(statistic_id, start)`, so overlapping hours are simply updated — there is no
   double-counting and it is safe across restarts.
+- Hours with missing samples are skipped. The expected number of samples per
+  hour is inferred from the median interval between the fetched timestamps, and
+  any hour holding fewer samples is left out; a later poll imports it once it is
+  complete. Stations that skip readings therefore produce gaps in the
+  statistics instead of misleading flat hours.
 - The live sensor has no `state_class`, so HA does not auto-generate fetch-time
   statistics that would duplicate the accurate import.
 
@@ -145,8 +151,9 @@ data:
   # config_entry: <entry id>   # optional: backfill only one configured sensor
 ```
 
-It fetches the range in 31-day chunks and imports the hourly statistics. The
-range is provided in your local time and is converted to UTC internally.
+It fetches the range in 31-day chunks and imports the hourly statistics, with
+the same partial-hour skipping as the normal poll. The range is provided in
+your local time and is converted to UTC internally.
 Re-running the same range is safe (upsert). Find the service under
 **Developer Tools → Services**.
 
@@ -197,6 +204,16 @@ Each `ts_id` defines a variable + location + frequency combination. Browse and
 search available series on [waterinfo.be](https://waterinfo.be), or use the VMM
 KIWIS `getTimeseriesList` / `getTimeseriesValueLayer` requests documented at
 <https://fluves.github.io/pywaterinfo/>.
+
+## Development
+
+The tests cover the Home Assistant-free modules (`statistics.py`,
+`waterinfo.py`), so plain pytest suffices — no HA install needed:
+
+```bash
+python3 -m pip install pytest
+python3 -m pytest tests/
+```
 
 ## License
 

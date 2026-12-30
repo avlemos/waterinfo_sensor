@@ -15,14 +15,13 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from homeassistant.util import dt as dt_util
-
 from .const import DOMAIN
 from .statistics import (
     aggregate_hourly,
     build_metadata,
     ceil_to_hour,
     floor_to_hour,
+    infer_points_per_hour,
     is_hour_aligned,
 )
 from .waterinfo import WaterinfoClient, WaterinfoError, _period_from_hours
@@ -166,12 +165,22 @@ class WaterinfoCoordinator(DataUpdateCoordinator):
         points: list[dict[str, Any]],
         min_start: datetime | None = None,
         max_start: datetime | None = None,
-    ) -> None:
-        """Aggregate points into hourly statistics and import them."""
-        rows = aggregate_hourly(points, min_start=min_start, max_start=max_start)
+    ) -> int:
+        """Aggregate points into hourly statistics and import them.
+
+        Hours with fewer samples than the series' cadence implies (interior
+        gaps) are skipped; a later poll imports them once they are complete.
+        Returns the number of hours handed to the recorder.
+        """
+        rows = aggregate_hourly(
+            points,
+            min_start=min_start,
+            max_start=max_start,
+            min_points=infer_points_per_hour(points),
+        )
         if not rows:
-            return
-        await self._import_rows(rows)
+            return 0
+        return len(rows) if await self._import_rows(rows) else 0
 
     async def _import_rows(self, rows: list[dict[str, Any]]) -> bool:
         """Import already-aggregated hourly rows with full metadata.
@@ -221,15 +230,21 @@ class WaterinfoCoordinator(DataUpdateCoordinator):
         Returns a summary dict with the number of imported hours and points.
         Only fully-covered hours are imported: chunk boundaries are aligned to
         whole hours so no hour is ever split across two imports (which would
-        let a partial row overwrite a complete one).
+        let a partial row overwrite a complete one). Hours with interior gaps
+        are skipped like in the normal poll. ``start`` and ``end`` must be
+        timezone-aware; the backfill service converts user input before calling.
         """
         await self._ensure_metadata()
         if not self._metadata:
             raise WaterinfoError(
                 "Could not load time series metadata; try the backfill again later."
             )
-        start = _ensure_aware_utc(self.hass, start)
-        end = _ensure_aware_utc(self.hass, end)
+        if start.tzinfo is None or end.tzinfo is None:
+            raise WaterinfoError(
+                "Backfill start and end must be timezone-aware datetimes."
+            )
+        start = start.astimezone(timezone.utc)
+        end = end.astimezone(timezone.utc)
         if end <= start:
             raise WaterinfoError("End time must be after start time.")
 
@@ -266,9 +281,9 @@ class WaterinfoCoordinator(DataUpdateCoordinator):
             total_points += len(points)
             # Clip to [cursor, chunk_end): both bounds are hour-aligned, so each
             # full hour is imported by exactly one chunk and never split.
-            rows = aggregate_hourly(points, min_start=cursor, max_start=chunk_end)
-            if rows and await self._import_rows(rows):
-                imported_hours += len(rows)
+            imported_hours += await self._import_statistics(
+                points, min_start=cursor, max_start=chunk_end
+            )
             cursor = chunk_end
 
         return {
@@ -277,21 +292,3 @@ class WaterinfoCoordinator(DataUpdateCoordinator):
             "points": total_points,
             "hours_imported": imported_hours,
         }
-
-
-def _ensure_aware_utc(hass: HomeAssistant, value) -> datetime:
-    """Coerce a datetime or string into an aware UTC datetime.
-
-    Strings are parsed; naive datetimes are treated as HA's configured local
-    time, never as UTC.
-    """
-    if isinstance(value, datetime):
-        dt = value
-    else:
-        dt = dt_util.parse_datetime(str(value))
-        if dt is None:
-            raise WaterinfoError(f"Could not parse datetime: {value!r}")
-    if dt.tzinfo is None:
-        tz = dt_util.get_time_zone(hass.config.time_zone) or dt_util.DEFAULT_TIME_ZONE
-        dt = dt.replace(tzinfo=tz)
-    return dt.astimezone(timezone.utc)

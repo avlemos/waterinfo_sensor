@@ -16,35 +16,42 @@ from typing import Any
 
 _LOGGER = logging.getLogger(__name__)
 
-# Map common Waterinfo units to HA unit classes. Unknown units return None so
-# HA derives the class itself (at the cost of a usage-report entry).
-_UNIT_CLASS = {
-    "mm": "precipitation",
-    "°c": "temperature",
-    "c": "temperature",
-    "m³/s": "volume_flow_rate",
-    "m³/h": "volume_flow_rate",
-    "%": "humidity",
-    "hpa": "pressure",
-    "km/u": "speed",
-    "km/h": "speed",
-    "m/s": "speed",
-}
 
+def infer_points_per_hour(points: list[dict[str, Any]]) -> int | None:
+    """Infer the expected number of samples per hour from the points' cadence.
 
-def unit_class_for(unit: str | None) -> str | None:
-    """Return the HA unit class for a Waterinfo unit symbol, or None."""
-    if not unit:
+    Uses the median interval between consecutive timestamps. Intervals are
+    always multiples of the series' true sampling interval, so the median can
+    only overestimate it and the result errs towards importing rather than
+    skipping. Returns None when there are too few usable timestamps to tell,
+    in which case callers should not filter on sample count.
+    """
+    stamps: list[datetime] = []
+    for point in points:
+        dt = point.get("datetime")
+        if isinstance(dt, datetime) and dt.tzinfo is not None:
+            stamps.append(dt)
+    if len(stamps) < 2:
         return None
-    return _UNIT_CLASS.get(str(unit).strip().lower())
+    stamps.sort()
+    deltas = sorted(
+        (later - earlier).total_seconds()
+        for earlier, later in zip(stamps, stamps[1:])
+        if later > earlier
+    )
+    if not deltas:
+        return None
+    median = deltas[len(deltas) // 2]
+    return max(1, round(3600 / median))
 
 
 def aggregate_hourly(
     points: list[dict[str, Any]],
     min_start: datetime | None = None,
     max_start: datetime | None = None,
+    min_points: int | None = None,
 ) -> list[dict[str, Any]]:
-    """Aggregate 15-minute points into hourly statistics rows.
+    """Aggregate measurement points into hourly statistics rows.
 
     Each returned row is a ``StatisticData`` dict: ``start`` (aware UTC datetime
     at the top of the hour), ``mean``, ``min``, ``max``.
@@ -53,6 +60,11 @@ def aggregate_hourly(
     covered hours: hours whose start is before ``min_start`` or at/after
     ``max_start`` are skipped. This prevents a rolling look-back window from
     overwriting a previously-complete hour with a partial boundary hour.
+
+    ``min_points`` skips hours holding fewer samples than this. Pass the result
+    of :func:`infer_points_per_hour` to keep hours with interior gaps (the
+    station did not publish every expected sample) out of the statistics; a
+    later poll imports them once they are complete.
     """
     buckets: dict[datetime, list[float]] = defaultdict(list)
     for point in points:
@@ -69,6 +81,8 @@ def aggregate_hourly(
 
     rows: list[dict[str, Any]] = []
     for hour_start, values in sorted(buckets.items()):
+        if min_points is not None and len(values) < min_points:
+            continue
         rows.append(
             {
                 "start": hour_start,
