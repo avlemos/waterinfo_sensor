@@ -1,6 +1,7 @@
 {
   "domain": "waterinfo_sensor",
   "name": "Waterinfo Sensor",
+  "after_dependencies": ["recorder"],
   "categories": ["water"],
   "codeowners": ["@avlemos"],
   "config_flow": true,
