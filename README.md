@@ -1,7 +1,7 @@
 # Waterinfo Sensor
 
 [![hacs_badge](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://github.com/hacs)
-[![Open your Home Assistant instance and open this repository in HACS / the Marketplace.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=avlemos&repository=waterinfo_sensor&category=integration)
+[![Open in My Home Assistant](https://img.shields.io/badge/Open%20in-My%20Home%20Assistant-41BDF5.svg?logo=homeassistant&logocolor=white)](https://my.home-assistant.io/redirect/hacs_repository/?owner=avlemos&repository=waterinfo_sensor&category=integration)
 
 A Home Assistant custom integration that fetches a [waterinfo.be](https://waterinfo.be)
 (VMM — Flanders Environment Agency) time series into a sensor, on a configurable
