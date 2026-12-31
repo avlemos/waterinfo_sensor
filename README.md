@@ -34,14 +34,26 @@ no `pandas`).
 
 ## Installation
 
-### via HACS
+### via HACS or the Marketplace
 
-1. Add this repository to HACS as a **custom integration**:
+Search for **Waterinfo Sensor** in **HACS → Integrations** (Home Assistant
+before 2026.11) or in the **Marketplace** (Home Assistant 2026.11+), click
+**Install** / **Download**, and restart Home Assistant. Then add the sensor via
+**Settings → Devices & Services → Add Integration** → **Waterinfo Sensor**.
+
+<!-- ha-marketplace:exclude-start -->
+### via HACS as a custom repository
+
+Use this if you installed before the integration joined the default catalog, or
+to track development between releases:
+
+1. Add this repository to HACS as a **custom repository**:
    **HACS → Integrations → ⋮ → Custom repositories**, paste the repository URL,
    category **Integration**, and add.
 2. Click **Install**.
 3. Restart Home Assistant.
 4. **Settings → Devices & Services → Add Integration** → **Waterinfo Sensor**.
+<!-- ha-marketplace:exclude-end -->
 
 ### Manual
 
