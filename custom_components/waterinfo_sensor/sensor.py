@@ -13,6 +13,7 @@ from homeassistant.const import ATTR_LATITUDE, ATTR_LONGITUDE, EntityCategory
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from homeassistant.util import dt as dt_util
 
 from .const import (
     ATTR_INTERPOLATION_TYPE,
@@ -47,9 +48,21 @@ async def async_setup_entry(
 ) -> None:
     """Set up the Waterinfo sensor from a config entry."""
     coordinator: WaterinfoCoordinator = hass.data[DOMAIN][entry.entry_id]
+    # Resolve the display timezone once, off the event loop: loading a zone
+    # reads from disk, which must not happen on every coordinator update.
+    # Options changes reload the entry, so this stays current.
+    tz_name = entry.options.get(
+        CONF_TIMEZONE, entry.data.get(CONF_TIMEZONE, DEFAULT_TIMEZONE)
+    )
+    tz = await dt_util.async_get_time_zone(tz_name)
+    if tz is None:
+        _LOGGER.warning(
+            "Unknown timezone %r, falling back to %s", tz_name, DEFAULT_TIMEZONE
+        )
+        tz = await dt_util.async_get_time_zone(DEFAULT_TIMEZONE)
     async_add_entities(
         [
-            WaterinfoSensor(coordinator, entry),
+            WaterinfoSensor(coordinator, entry, tz),
             WaterinfoLastPublishedSensor(coordinator, entry),
         ]
     )
@@ -71,9 +84,12 @@ class WaterinfoSensor(CoordinatorEntity[WaterinfoCoordinator], SensorEntity):
 
     _attr_has_entity_name = False
 
-    def __init__(self, coordinator: WaterinfoCoordinator, entry: ConfigEntry) -> None:
+    def __init__(
+        self, coordinator: WaterinfoCoordinator, entry: ConfigEntry, tz: ZoneInfo
+    ) -> None:
         super().__init__(coordinator)
         self._entry = entry
+        self._tz = tz
         self._attr_unique_id = f"{entry.entry_id}_value"
         self._attr_name = entry.title
         # No state_class: long-term statistics come from the imported external
@@ -96,11 +112,6 @@ class WaterinfoSensor(CoordinatorEntity[WaterinfoCoordinator], SensorEntity):
         self._attr_native_unit_of_measurement = metadata.get("unitsymbol") or None
         self._attr_attribution = _attribution(metadata)
 
-        tz = _resolve_tz(
-            self._entry.options.get(
-                CONF_TIMEZONE, self._entry.data.get(CONF_TIMEZONE, DEFAULT_TIMEZONE)
-            )
-        )
         ts_id = str(
             self._entry.options.get(CONF_TS_ID, self._entry.data.get(CONF_TS_ID, DEFAULT_TS_ID))
         )
@@ -113,8 +124,8 @@ class WaterinfoSensor(CoordinatorEntity[WaterinfoCoordinator], SensorEntity):
             ATTR_TS_SHORTNAME: metadata.get("ts_shortname"),
             ATTR_PARAMETER_NAME: metadata.get("parameter_name"),
             ATTR_UNIT_NAME: metadata.get("unitname"),
-            ATTR_TIMESTAMP: _format_local(latest.get("timestamp"), tz),
-            "measurement_time": _format_local(latest.get("timestamp"), tz),
+            ATTR_TIMESTAMP: _format_local(latest.get("timestamp"), self._tz),
+            "measurement_time": _format_local(latest.get("timestamp"), self._tz),
             "data_age_minutes": latest.get("data_age_minutes"),
             ATTR_INTERPOLATION_TYPE: latest.get("interpolation_type"),
             ATTR_QUALITY_CODE: latest.get("quality_code"),
@@ -154,13 +165,6 @@ class WaterinfoLastPublishedSensor(CoordinatorEntity[WaterinfoCoordinator], Sens
     def native_value(self) -> datetime | None:
         """Return the time of the most recent published value."""
         return (self.coordinator.data or {}).get("last_published")
-
-
-def _resolve_tz(name: str) -> ZoneInfo:
-    try:
-        return ZoneInfo(name)
-    except Exception:
-        return ZoneInfo(DEFAULT_TIMEZONE)
 
 
 def _format_local(timestamp: str | None, tz: ZoneInfo) -> str | None:
